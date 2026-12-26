@@ -24,7 +24,7 @@ except Exception:
     pass
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 TOP_N = int(os.environ.get("METRO_TOP_N", "12"))
 # 1.0 km half-width (2.0 km across) is a deliberate compromise: large enough to
 # cover the district view (1.5 km) from the same tiles, small enough that a metro
@@ -38,8 +38,8 @@ def slug_for(label):
 
 
 def main():
-    feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
-    c2m = pd.read_csv(os.path.join(OUT, "06_city_to_metro.csv"),
+    feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
+    c2m = pd.read_csv(os.path.join(OUT, "private", "06_city_to_metro.csv"),
                       usecols=["business_id", "metro_id"])
     feat = feat.merge(c2m, on="business_id", how="left")
     metro = pd.read_csv(os.path.join(OUT, "06_metro_summary.csv"))

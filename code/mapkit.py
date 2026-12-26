@@ -70,6 +70,14 @@ class Projector:
         self.ox = bx0 + (bw - dw * self.s) / 2
         self.oy = by0 + (bh - dh * self.s) / 2
 
+    @classmethod
+    def from_bounds(cls, box, lons, lats):
+        """Fit all edges of the geographic window, including both diagonals."""
+        x = np.linspace(*lons, 33)
+        y = np.linspace(*lats, 33)
+        return cls(box, np.r_[x,x,np.full_like(y,lons[0]),np.full_like(y,lons[1])],
+                   np.r_[np.full_like(x,lats[0]),np.full_like(x,lats[1]),y,y],pad=0.035)
+
     @staticmethod
     def _raw(lon_deg, lat_deg):
         lon = np.radians(lon_deg)

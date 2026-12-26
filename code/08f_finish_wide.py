@@ -31,7 +31,7 @@ except Exception:
     pass
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 WIDE_KM = 2.6
 PASSES = int(os.environ.get("PASSES", "8"))
 TILE_TIMEOUT = float(os.environ.get("TILE_TIMEOUT", "30"))
@@ -77,8 +77,8 @@ def fetch_one(i, j, empty_ok=None):
 
 
 def main():
-    feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
-    c2m = pd.read_csv(os.path.join(OUT, "06_city_to_metro.csv"),
+    feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
+    c2m = pd.read_csv(os.path.join(OUT, "private", "06_city_to_metro.csv"),
                       usecols=["business_id", "metro_id"])
     feat = feat.merge(c2m, on="business_id", how="left")
     metro = pd.read_csv(os.path.join(OUT, "06_metro_summary.csv"))

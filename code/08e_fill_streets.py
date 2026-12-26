@@ -16,7 +16,8 @@ import os
 import subprocess
 import sys
 
-PY = r"C:\Users\ASUS\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
+import sys
+PY = sys.executable
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 SCRIPTS = ["08d_fetch_block_streets.py", "08c_fetch_streets.py"]

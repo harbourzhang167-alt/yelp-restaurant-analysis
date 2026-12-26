@@ -25,7 +25,7 @@ except Exception:
     pass
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 TOP_N = int(os.environ.get("METRO_TOP_N", "12"))
 HALF_KM = 2.6      # covers the 4.8 km cluster view with margin
 
@@ -36,7 +36,7 @@ def slug_for(label: str) -> str:
 
 def hash_dense_center(feat, metro):
     """Centre = median coordinate of the metro's densest eighth of restaurants."""
-    c2m = pd.read_csv(os.path.join(OUT, "06_city_to_metro.csv"),
+    c2m = pd.read_csv(os.path.join(OUT, "private", "06_city_to_metro.csv"),
                       usecols=["business_id", "metro_id"])
     key = f"{metro.metro_id}"
     sub = c2m[c2m.metro_id.astype(str) == key]
@@ -46,8 +46,8 @@ def hash_dense_center(feat, metro):
 
 
 def main():
-    feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
-    c2m = pd.read_csv(os.path.join(OUT, "06_city_to_metro.csv"),
+    feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
+    c2m = pd.read_csv(os.path.join(OUT, "private", "06_city_to_metro.csv"),
                       usecols=["business_id", "metro_id"])
     feat = feat.merge(c2m, on="business_id", how="left")
     metro = pd.read_csv(os.path.join(OUT, "06_metro_summary.csv"))

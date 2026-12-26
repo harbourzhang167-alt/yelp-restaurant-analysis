@@ -30,11 +30,11 @@ from PIL import Image, ImageDraw  # noqa: E402
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 IMG = os.path.join(OUT, "charts")
 os.makedirs(IMG, exist_ok=True)
 
-feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
+feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
 states_geo = load_states()
 
 DS2FULL = {"AZ": "Arizona", "CA": "California", "CO": "Colorado", "DE": "Delaware",
@@ -45,8 +45,9 @@ DS2FULL = {"AZ": "Arizona", "CA": "California", "CO": "Colorado", "DE": "Delawar
 
 us = feat[feat.state.isin(DS2FULL)].dropna(subset=["latitude", "longitude"])
 order = us.groupby("state").size().sort_values(ascending=False)
-PER_IMG = 6
-panels = [list(order.index[i:i + PER_IMG]) for i in range(0, len(order), PER_IMG)]
+order = order[order > 1]
+us = us[us.state.isin(order.index)]
+panels = [list(a) for a in np.array_split(order.index.to_numpy(),3)]
 print(f"states: {list(order.index)} -> {len(panels)} images")
 
 
@@ -71,8 +72,10 @@ def panel_image(st, w, h, colour_by, global_mx, half_lon, half_lat):
     m_lat = (la1 - la0) * 0.10
     view_lon = (lo0 - m_lon, lo1 + m_lon)
     view_lat = (la0 - m_lat, la1 + m_lat)
-    box = (6, 6, w - 6, h - 6)
-    proj = Projector(box, list(view_lon), list(view_lat))
+    box = (8, 40, w - 8, h - 52)
+    proj = Projector(box, arr_all[:,0], arr_all[:,1], pad=.06)
+    xp, yp = proj(arr_all[:,0], arr_all[:,1])
+    assert min(xp)>=box[0] and max(xp)<=box[2] and min(yp)>=box[1] and max(yp)<=box[3]
 
     # Only draw states that actually intersect the viewport. Drawing all 48 turns
     # a large-bounds state (Nevada) into a picture of the whole country.
@@ -157,20 +160,21 @@ for colour_by, tag in (("closure", "16"), ("density", "17")):
         d = ImageDraw.Draw(img)
         suffix = chr(ord('a') + pi)
         if colour_by == "closure":
-            title = f"图 16{suffix}｜各州餐厅空间分布：红=已关闭，绿=营业中（点大小 = 1km 内竞争对手数）"
+            title = f"图 16{suffix}｜各州餐厅空间分布：红=已关闭，绿=营业中（点大小 = 1km 内其他样本店数）"
         else:
-            title = f"图 17{suffix}｜各州竞争密度：颜色越深 = 1km 内竞争对手越多"
+            title = f"图 17{suffix}｜各州门店密度：颜色越深 = 1km 内其他样本店越多"
         d.text((36, 24), title, font=font(24, True), fill=INK)
-        d.text((36, 60), f"每点 = 一家餐厅的真实坐标；本图 6 个州，"
-                         f"全数据集 {len(us):,} 家（含加拿大门店已剔除）；"
-                         f"坐标经点在多边形内检验，94.5% 落入美国州界",
+        d.text((36, 60), f"每点代表一家样本餐厅。本图 {len(group)} 个州，"
+                         f"州级图共 {len(us):,} 家，"
+                         f"使用记录中的州标签，仅展示样本数大于 1 的美国州。",
                font=font(14), fill=MUTED)
 
-        pw = (W - 4 * 22) / 3
+        ncols = 3 if len(group)>4 else 2
+        pw = (W - (ncols+1) * 22) / ncols
         ph = (H - 210) / 2
         for k, st in enumerate(group):
-            cx = 22 + (k % 3) * (pw + 22)
-            cy = 100 + (k // 3) * (ph + 14)
+            cx = 22 + (k % ncols) * (pw + 22)
+            cy = 100 + (k // ncols) * (ph + 14)
             layer = panel_image(st, int(pw), int(ph), colour_by, global_mx, 0.18, 0.18)
             img.paste(layer, (int(cx), int(cy)))
             d.rectangle([cx, cy, cx + pw, cy + ph], outline=GRID)
@@ -182,14 +186,14 @@ for colour_by, tag in (("closure", "16"), ("density", "17")):
             d.text((lx + 22, ly - 1), "已关闭", font=font(14), fill=INK)
             d.ellipse([lx + 120, ly, lx + 134, ly + 14], fill=GREEN)
             d.text((lx + 142, ly - 1), "营业中", font=font(14), fill=INK)
-            d.text((lx, ly + 26), "点大小 = 1km 内竞争对手数（越大越密集）",
+            d.text((lx, ly + 26), "点大小 = 1km 内其他样本店数（越大越密集）",
                    font=font(13), fill=MUTED)
         else:
             for i, nb in enumerate([0, 40, 150, 400, 900]):
                 col = density_colour(nb, global_mx)
                 d.rectangle([lx + i * 52, ly, lx + i * 52 + 40, ly + 16], fill=col,
                             outline="#ffffff")
-            d.text((lx, ly + 26), "浅 → 深：1km 内竞争对手数（0 / 40 / 150 / 400 / 900）",
+            d.text((lx, ly + 26), "浅 → 深：1km 内其他样本店数（0 / 40 / 150 / 400 / 900）",
                    font=font(13), fill=MUTED)
 
         d.text((36, H - 46), "数据：business_features.csv ｜ 州界：PublicaMundi US states "

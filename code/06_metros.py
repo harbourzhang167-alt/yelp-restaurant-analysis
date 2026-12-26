@@ -10,7 +10,7 @@ Method: normalise the name, then greedily cluster restaurants that are within
 METRO_KM of an already-seeded urban core, keeping clusters inside one state so
 cross-border metros are not fused.
 
-Outputs: analysis/out/06_metro_summary.csv, 06_city_to_metro.csv
+Outputs: analysis/out_v2/06_metro_summary.csv, 06_city_to_metro.csv
 """
 
 from __future__ import annotations
@@ -28,15 +28,15 @@ warnings.filterwarnings("ignore")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 CORE_KM = 8.0            # city labels this close on a density peak share one core
 ASSIGN_KM = 30.0         # a label further than this from every core stays its own
 R = 6371.0088
 
 US_STATES = {"AZ", "CA", "CO", "DE", "FL", "ID", "IL", "IN", "LA", "MO",
              "MT", "NC", "NJ", "NV", "PA", "TN"}
-# excluded: AK/HI have no coordinates in this dataset, AB is Canada, XMS is a
-# placeholder
+# These metro panels cover the contiguous US state labels in the export.
+# HI and XMS each have a single record outside the expected region.
 #
 # SCOPE NOTE: this merges labels that describe the SAME place -- spelling
 # variants ('St. Louis'/'Saint Louis') and neighbourhood-level labels inside one
@@ -46,7 +46,7 @@ US_STATES = {"AZ", "CA", "CO", "DE", "FL", "ID", "IL", "IN", "LA", "MO",
 # operates at urban-area scale, not MSA scale. Treat the output as an
 # 'urban-cluster label', not an official metropolitan statistical area.
 
-feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
+feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
 
 # ------------------------------------------------------------------ normalise
 def norm_city(s: str) -> str:
@@ -156,7 +156,7 @@ metro = metro.merge(members, on="metro_id")
 metro = metro.sort_values("restaurants", ascending=False).reset_index(drop=True)
 metro.to_csv(os.path.join(OUT, "06_metro_summary.csv"), index=False, encoding="utf-8-sig")
 us[["business_id", "city", "state", "metro_id", "metro_name", "metro_label"]].to_csv(
-    os.path.join(OUT, "06_city_to_metro.csv"), index=False, encoding="utf-8-sig")
+    os.path.join(OUT, "private", "06_city_to_metro.csv"), index=False, encoding="utf-8-sig")
 
 print(f"\nwrote 06_metro_summary.csv ({len(metro):,} metros)")
 print(metro.head(14)[["metro_label", "restaurants", "n_city_labels", "closure_rate",

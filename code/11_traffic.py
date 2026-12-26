@@ -1,32 +1,4 @@
-"""Step 11 - flip the dependent variable: analyse CUSTOMER TRAFFIC instead of survival.
-
-Design note (this is the whole point of the exercise):
-
-    DV  = check-in intensity (check-ins per active month)  -- a footfall proxy
-    IVs = STRUCTURAL features only: attributes, price, opening hours, local
-          competition density, city size, rating composition, category, geography.
-
-Volume-derived variables (n_reviews, n_tips, total_checkins, mean_useful,
-engagement_index, tip_per_review, checkin_per_review) are deliberately EXCLUDED
-from the right-hand side. Using them would predict traffic from traffic.
-
-Two traps handled explicitly:
-  * Check-ins peak platform-wide in 2015 and fall ~70% by 2021 — that is Yelp's
-    check-in feature losing usage, NOT stores losing customers. So no "recent
-    traffic trend" is used as a DV; instead the store's active-period midpoint
-    year enters as a temporal control.
-  * That midpoint year is mechanically tied to survival (a store whose check-ins
-    end in 2011 is almost certainly closed) — exactly the same trap as
-    last_review_date. It is therefore only ever a CONTROL, never a predictor.
-
-Outputs (analysis/out/):
-    07_traffic_features.csv      one row per business: traffic measures + IVs
-    07_traffic_coefs.csv         OLS coefficients with bootstrap CIs
-    07_traffic_poisson.csv       Poisson offset model (robustness)
-    07_traffic_density.csv       the agglomeration vs competition tension
-    07_traffic_category.csv      intensity by cuisine category
-"""
-
+"""V2. Check-in intensity conditional on at least one check-in. No volume predictors."""
 from __future__ import annotations
 
 import io
@@ -34,6 +6,7 @@ import os
 import sys
 import warnings
 
+from v2 import ATTR, summary, save, groups
 import numpy as np
 import pandas as pd
 
@@ -42,7 +15,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 D = os.path.join(WS, "data", "bigquery")
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 RNG = np.random.default_rng(20261024)
 NBOOT = 600
 
@@ -60,12 +33,15 @@ g = ev.groupby("business_id").agg(
 g["ck_months"] = ((g.ck_last - g.ck_first).dt.days / 30.4375).clip(lower=1.0)
 g["ck_per_month"] = g.ck_events / g.ck_months
 g["mid_year"] = (g.ck_first + (g.ck_last - g.ck_first) / 2).dt.year.astype(float)
+assert g.ck_events.sum()==len(ev) and ev.dt.notna().all()
+del ev
 print(f"  businesses with check-ins: {len(g):,}")
 print(f"  span months  median {g.ck_months.median():.1f}, p10 {g.ck_months.quantile(.1):.1f}")
 
 # ---------------------------------------------------------------- design ----
-feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
-df = feat.merge(g, left_on="business_id", right_index=True, how="inner")
+feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
+df = feat.merge(g, left_on="business_id", right_index=True, how="inner", validate="1:1")
+assert len(df)==len(g) and df.ck_events.eq(df.total_checkins).all()
 
 # 100 check-ins a month on average is implausible for a check-in feature; cap
 # extreme outliers rather than letting a handful of venues drive the fit
@@ -107,16 +83,14 @@ CATS = ["cat_Pizza", "cat_Mexican", "cat_Chinese", "cat_Japanese", "cat_Italian"
         "cat_Thai", "cat_Indian", "cat_Korean", "cat_Vietnamese"]
 
 base = df.dropna(subset=["ck_per_month_capped"]).copy()
-cols = [c for c in ATTRS + NUM + CATS if c in base.columns]
+core = ATTRS + NUM + CATS
+missing = []
+for c in ATTR+["price_num"]:
+    base[c+"_unknown"] = base[c].isna().astype(float)
+    missing.append(c+"_unknown")
+cols = core + missing
 X = base[cols].copy()
-# Unknown attributes are NaN -> mean-fill (they are a level, not zero)
-for c in cols:
-    if X[c].isna().any():
-        if X[c].notna().any():
-            X[c] = X[c].fillna(X[c].mean())
-        else:                       # entirely missing -> drop rather than poison the fit
-            cols.remove(c)
-            X = X.drop(columns=[c])
+X = X.fillna(X.mean())
 
 Xs = (X - X.mean()) / X.std().replace(0, 1.0)
 # hard guard: a single non-finite cell makes lstsq fail with an opaque SVD error
@@ -139,15 +113,27 @@ pred = np.hstack([np.ones((len(y), 1)), Xs.values]) @ beta
 r2 = 1 - ((y - pred) ** 2).sum() / ((y - y.mean()) ** 2).sum()
 print(f"\nOLS on log(traffic/month): R^2 = {r2:.4f}, n = {len(y):,}, features = {len(cols)}")
 
-# bootstrap by resampling businesses
+# Retain a direct comparison to the earlier specification, with corrected density.
+bc, rc = ols_fit(Xs[core].values, y)
+summary("07_traffic_fit", n=len(y), features=len(cols), r2=r2, nboot=NBOOT, cap=cap,
+        core_r2=1-(rc@rc)/((y-y.mean())**2).sum())
+save("07_core", pd.DataFrame({"feature":core, "pct_per_sd":np.expm1(bc[1:])*100}))
+# Business bootstrap via multinomial multiplicities. The point fit uses SVD.
+# Reuse the standardized design and fall back to SVD on singular draws.
+A = np.column_stack([np.ones(len(y)), Xs.to_numpy()]).copy(order="C")
+
 print(f"bootstrapping {NBOOT} replicates ...")
 boot = np.empty((NBOOT, len(cols) + 1))
 n = len(y)
 Xv = Xs.values
 for b in range(NBOOT):
     idx = RNG.integers(0, n, n)
-    bb, _ = ols_fit(Xv[idx], y[idx])
-    boot[b] = bb
+    w = np.bincount(idx, minlength=n).astype(float)
+    gram = A.T @ (w[:,None] * A)
+    if np.linalg.cond(gram)>1e10:
+        boot[b] = ols_fit(Xv[idx], y[idx])[0]
+    else:
+        boot[b] = np.linalg.solve(gram, A.T @ (w*y))
 
 lo = np.percentile(boot, 2.5, axis=0)
 hi = np.percentile(boot, 97.5, axis=0)
@@ -229,13 +215,19 @@ for f in ("pct_neg", "business_stars"):
 # ------------------------------------------------ density tension table ----
 print("\ndensity: traffic vs survival tension ...")
 t = base.dropna(subset=["n_within_1_0km"]).copy()
-t["dens_dec"] = pd.qcut(t.n_within_1_0km, 10, labels=False, duplicates="drop")
+t["dens_dec"] = groups(t.n_within_1_0km)-1
+base["band"] = t.dens_dec + 1
+assert base.band.nunique()==10 and base.band.notna().all()
+by_traffic = base.groupby(groups(base.ck_per_month)).agg(
+    n=("is_open","size"), median=("ck_per_month","median"), closure=("is_open",lambda s:1-s.mean()))
+save("07_by_traffic",by_traffic.rename_axis("band").reset_index())
 rows = []
 for dec, grp in t.groupby("dens_dec"):
     rows.append({
         "decile": int(dec) + 1,
         "n": len(grp),
         "avg_neighbours_1km": grp.n_within_1_0km.mean(),
+        "low": grp.n_within_1_0km.min(), "high": grp.n_within_1_0km.max(),
         "median_traffic_per_month": grp.ck_per_month.median(),
         "mean_log_rate": grp.log_rate.mean(),
         "closure_rate": 1 - grp.is_open.mean(),
@@ -269,11 +261,11 @@ print("\n=== traffic by category (vs all others) ===")
 print(cats.round(3).to_string(index=False))
 
 # ------------------------------------------------------------- save ---------
-keep = ["business_id", "city", "state", "is_open", "ck_events", "ck_months",
+keep = ["band", "business_id", "city", "state", "is_open", "ck_events", "ck_months",
         "ck_per_month", "ck_per_month_capped", "log_rate", "mid_year",
         "n_within_1_0km", "city_restaurant_count", "price_num", "business_stars",
         "pct_neg", "std_stars"] + ATTRS
 keep = [c for c in keep if c in base.columns]
-base[keep].to_csv(os.path.join(OUT, "07_traffic_features.csv"),
+base[keep].to_csv(os.path.join(OUT, "private", "07_traffic_features.csv"),
                   index=False, encoding="utf-8-sig")
 print(f"\nwrote 07_traffic_features.csv ({len(base):,} rows)")

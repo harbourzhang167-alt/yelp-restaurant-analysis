@@ -1,218 +1,56 @@
-# What Keeps a Restaurant Alive — and What Makes It Profitable?
+# How do restaurants in dense areas compare?
 
-[![checks](https://github.com/harbourzhang167-alt/yelp-restaurant-analysis/actions/workflows/checks.yml/badge.svg)](https://github.com/harbourzhang167-alt/yelp-restaurant-analysis/actions/workflows/checks.yml)
+**52,286 restaurants · Yelp academic dataset · Python · V2**
 
-**A survival + traffic + profitability analysis of 52,286 US restaurants.**
-Yelp academic dataset · 17 tables · 42.4 million rows · Python (no scipy/statsmodels)
+Among 51,318 restaurants with check-ins, the densest tenth had **4.92 times** the median monthly check-ins of the sparsest.
+Yet **44.81%** were marked closed, compared with **23.69%** in the sparsest group.
+These observations raise different questions about platform use, operating status and the cost of a location.
 
-<p align="center">
-  <img src="charts/fig23_density_tension.png" width="760">
-</p>
+[English report](report-en.docx) · [中文完整报告](report-zh.docx) · [Data audit / 数据核验](01_profile.md) · [Analysis code](code/README.md)
 
----
+![Monthly check-ins and closed shares in the same density groups](charts/fig23_density_tension.png)
 
-## The question
+## Read the analysis
 
-Restaurant owners are usually told to chase two things: better ratings, and busier
-locations. This project tests both against the one outcome that cannot be argued
-with — **did the restaurant survive?** — and then asks a harder question:
-*is survival even the right measure of success?*
-
-I ran the same dataset three times with three different dependent variables:
-
-| # | Dependent variable | What it answers |
+| Part | English | 中文 |
 |---|---|---|
-| 1 | `is_open` (survived or not) | What separates restaurants that last from ones that close? |
-| 2 | Check-ins per active month | What actually brings customers through the door? |
-| 3 | Modelled cumulative profit | Is a long life worth more than a busy one? |
+| 1 | [Operating status and delivery](FINDINGS_EN.md) | [营业状态与外送](FINDINGS.md) |
+| 2 | [Check-ins and density](FINDINGS_TRAFFIC_EN.md) | [打卡与商圈密度](FINDINGS_客流分析.md) |
+| 3 | [Rent and modeled returns](FINDINGS_PROFIT_EN.md) | [盈利情景与租金](FINDINGS_盈利口径.md) |
+| 4 | [Gaps in review activity](FINDINGS_HAZARD_EN.md) | [评论中断与年度回测](FINDINGS_HAZARD.md) |
 
-## Four findings
+## Which signals hold up?
 
-**1. Reviews drive traffic; delivery drives survival — and the two barely overlap.**
+- **Snapshot status.** The model with density and missingness indicators reached AUC **0.804** in held-out cities. Rating alone reached 0.506. Profile completeness may reflect listing age. Future closures require dated outcomes.
+- **Check-in activity.** One standard deviation in rating was associated with **+19.77%** in fitted check-in intensity. Delivery had a small standardized association of **-1.71%**. Both are observational.
+- **Rent scenarios.** Moving the dense-to-sparse rent ratio from 3 to 4 reduces the share of parameter combinations favoring the dense location from **54.73%** to **44.70%**. The dataset contains no actual profits.
+- **Review gaps.** Rating change added no AUC gain in four annual tests. The activity model predicted 8.55% of stores would have no reviews in 2020. The observed share was 14.90%. A business can resume receiving reviews after a gap.
 
-| Variable (+1 SD) | Effect on traffic | Effect on survival |
-|---|---:|---|
-| Star rating | **+21.8%** | ≈ 0 (Spearman +0.038, sign unstable across samples) |
-| 1 km competitor count | **+24.0%** | closure 23.7% → 45.2% |
-| Offers delivery | **−0.5% (not significant)** | **−28.6 pp** closure rate |
+[Study design](charts/fig20_method_chain.png) · [City comparisons](charts/fig12_density_within_city.png) · [Annual calibration](charts/fig32_baseline_hazard.png)
 
-Delivery money never walks through the door, so it generates no check-ins — yet it is
-the single strongest survival factor in the dataset. Star ratings are the
-opposite: they move traffic, but say almost nothing about whether a restaurant lasts.
-The full model reaches **AUC 0.763**; ratings alone give **0.523** (a coin flip).
+## What changed in V2
 
-**2. Density buys about five times the traffic, and nearly doubles the closure rate.**
+本次逐表核对 14 个本地导出文件，保留外送信息未知的门店，修正高纬度邻店计数。营业状态按城市分组验证。
+打卡和盈利情景使用同一组密度分界。季度分析只使用当时已有的评论信息，另以逐年留出、门店隔离的方式检验次年评论中断。
+快照关闭、打卡强度、模拟收益和评论中断分别回答四个问题。
 
-| Density decile | Median traffic/month | Closure rate |
-|---|---:|---:|
-| D1 (sparsest) | 0.49 | 23.7% |
-| D10 (densest) | 2.47 | 45.2% |
+## Maps and scope
 
-So "how busy am I" is a bad metric. **Traffic divided by competitive intensity** is
-the one that matters.
+The sample includes 2,410 Alberta listings and selected US markets. Coverage is uneven.
+State panels use recorded US state codes with multiple listings. Simplified outlines miss some coastal points. The neighborhood views show sample locations at different scales.
+Nearby listings may have operated in different years.
 
-**3. Survival and profitability can point in opposite directions.**
+[US coverage](charts/fig14_us_map_states_cities.png) · [Philadelphia block](charts/maps/philadelphia-block.jpg) · [Nashville district](charts/maps/nashville-district.jpg)
 
-Under an explicitly parameterised profit model, the *lowest*-density decile shows
-**−$276k** cumulative profit while the *highest*-density decile shows **+$1,075k** —
-even though the low-density decile has the **lowest** closure rate. Long-lived,
-low-traffic restaurants can be quietly losing money for years.
+## Team and contribution
 
-**4. A sliding rating is not an early warning — we tested it and it failed.**
+This was a four-person BDAO project at the University of Auckland. My contributions covered data preparation, analytical direction, visualization and communication. I used an AI-assisted Python and shell workflow for implementation and review.
 
-The two analyses above can only compare stores; they cannot say *when* anything
-happens. So the quarterly trajectory table was used to build a **discrete-time hazard
-model** over 986,088 store-quarters (17,235 events), with every predictor lagged and
-`is_open` never used as an input.
+## Data and checks
 
-| Variable (+1 SD) | Hazard ratio | Verdict |
-|---|---:|---|
-| Offers delivery | **0.606** [0.599, 0.615] | strongest protective factor |
-| Review-volume trend | 0.777 [0.767, 0.790] | declining volume does predict exit |
-| Recent mean rating (level) | 0.809 [0.795, 0.824] | the level matters |
-| **Rating trend (direction)** | **0.997 [0.980, 1.017]** | **no effect — the hypothesis is refuted** |
-| 1 km competitors (log) | 1.176 [1.158, 1.194] | density raises risk |
+[Data access and limits](DATA.md) · [Reproduction guide](code/README.md) · [MIT license for code](LICENSE)
 
-The rating-trend coefficient sits on top of 1, and its three survival curves overlap
-exactly. **What matters is the absolute level of the rating, not whether it is
-falling.** Delivery's effect also replicates here (HR 0.606), under a completely
-different model, which is the strongest evidence in the repository.
-
-<p align="center">
-  <img src="charts/fig31_hazard_survival_curves.png" width="820">
-</p>
-
-<p align="center">
-  <img src="charts/fig27_survival_vs_profit.png" width="700">
-</p>
-
-## What this demonstrates
-
-- **Two dependent variables, one dataset.** Reframing the target forced the whole
-  feature set to change — volume variables had to leave the right-hand side.
-- **Six data traps found and documented** before any modelling, e.g. a variable that
-  is mechanically circular with the outcome (correlation 0.352), and a snapshot field
-  repeated across historical rows that fabricates a "survival rate rising 64% → 99.7%".
-- **Right-censoring corrected.** An early finding ("dense locations die younger") turned
-  out to be a censoring artefact; restricted to closed stores the lifespan is flat
-  across density (43–45 months).
-- **A hypothesis of my own, refuted.** The report listed "rating decline" as a likely
-  early-warning signal; the hazard model tested it and found HR 0.997. It is written up
-  as a negative result rather than quietly dropped.
-- **Everything hand-rolled.** Spearman via rank transforms, logistic regression via
-  IRLS in numpy, charts drawn with Pillow — no scipy, statsmodels or matplotlib.
-- **Assumptions made visible.** Where the data is silent (rent, ticket price, margin),
-  the model reports a *break-even condition* plus a joint sensitivity surface rather
-  than pretending to estimate profit.
-
-<p align="center">
-  <img src="charts/fig20_method_chain.png" width="880">
-</p>
-
-## A street-level look
-
-The points are real per-business coordinates; the basemap is stitched OpenStreetMap.
-
-<p align="center">
-  <img src="charts/maps/philadelphia-block.jpg" width="620">
-</p>
-
-## How it was built
-
-```
-BigQuery export → data audit → feature engineering → survival model
-                                                     → density measurement (Haversine)
-                → traffic model (volume variables excluded)
-                → profit scenario + joint sensitivity → figures → report
-```
-
-The 37 figures and the full write-up are in this repository. Statistical work:
-
-| Step | Method |
-|---|---|
-| Correlation | Pearson **and** Spearman side by side (relationships are non-monotonic and heavy-tailed) |
-| Survival model | Logistic regression, numpy IRLS with ridge; AUC via Mann-Whitney ranks |
-| Uncertainty | Percentile bootstrap, 600 replicates, clustered by business |
-| Spatial density | Haversine neighbour counts at 0.5 / 1 / 2 km on real GPS coordinates |
-| Profit model | Parameter grid over customers-per-check-in × margin × fixed cost × rent ratio |
-
-## Documents
-
-Each analysis is available in **English and Chinese** — same analysis, same numbers.
-
-| Topic | English | Chinese |
-|---|---|---|
-| Survival analysis (main) | [FINDINGS_EN.md](FINDINGS_EN.md) | [FINDINGS.md](FINDINGS.md) |
-| Traffic as the dependent variable | [FINDINGS_TRAFFIC_EN.md](FINDINGS_TRAFFIC_EN.md) | [FINDINGS_客流分析.md](FINDINGS_客流分析.md) |
-| Survival vs cumulative profit | [FINDINGS_PROFIT_EN.md](FINDINGS_PROFIT_EN.md) | [FINDINGS_盈利口径.md](FINDINGS_盈利口径.md) |
-| **Timing: discrete-time hazard** | [FINDINGS_HAZARD_EN.md](FINDINGS_HAZARD_EN.md) | [FINDINGS_HAZARD.md](FINDINGS_HAZARD.md) |
-| Data profiling and audit | [01_profile.md](01_profile.md) — English summary at the top | same file, full detail |
-| 15-page explanatory report | — | [report-zh.docx](report-zh.docx), 11 figures |
-
-## Team and my contribution
-
-This was a **four-person academic group project** (BDAO, University of Auckland).
-
-**My contribution covered three areas:**
-
-**1. Data preparation.** Cleaned and validated the 17 exported tables, defined the
-per-business analysis unit, and resolved the data-quality problems that would
-otherwise have invalidated the results silently — circular variables, a snapshot
-field repeated across historical rows, right-censored lifespans, and geography that
-covers only a handful of states.
-
-**2. Analytical direction.** Decided what the analysis should actually answer and in
-what order: which stakeholder the findings serve, which of four candidate directions
-to pursue, which dependent variable to model first, and when a result had to be
-retracted. Two concrete examples: excluding `last_review_date` after showing it is
-mechanically circular with closure, and correcting an early "dense locations die
-younger" finding that turned out to be a right-censoring artefact rather than a real
-effect.
-
-**3. Visualisation and communication.** Designed and built all 29 figures and the
-15-page report, including the OpenStreetMap basemap pipeline (tile stitching in Web
-Mercator, verified against projected coordinates) and the methodology diagram that
-documents the reasoning chain end to end.
-
-The implementation was developed in an interactive, AI-assisted workflow (Python and
-shell sessions). The analytical direction, the judgement calls on what to keep or
-discard, and the review of each output against the underlying data were mine; the
-code was scaffolded collaboratively.
-
-## Scope and limitations
-
-All findings are **correlational, not causal**. The strongest threat to the traffic
-analysis is that check-in behaviour is itself uneven across venue types, so part of
-the density effect may be measurement, not real footfall. The profit model's
-monetary parameters are external assumptions, not estimates — that is stated
-explicitly wherever its output appears. The dataset's geographic coverage is
-concentrated in a few states, so no result here should be read as a national average.
-
-## Data
-
-Raw data is **not** included: it is 11.9 GB and the Yelp Data Use Agreement
-prohibits redistribution. The repository contains aggregate results, figures and
-the analysis code only. Per-business tables are deliberately excluded.
-
+The showcase contains analysis code, summary figures and reports. Raw exports, store-level tables, tile caches and credentials stay private.
 Map imagery © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
 
-## Repository checks
-
-Three CI jobs run on every push (see [`.github/workflows/checks.yml`](.github/workflows/checks.yml)):
-
-| Job | What it enforces |
-|---|---|
-| `secret-scan` | no credential material in tracked files — it matches key *signatures*, not the word "key", so the check does not flag its own source |
-| `integrity` | every relative link and embedded figure resolves; no tracked file exceeds 50 MB |
-| `syntax` | all analysis scripts byte-compile on Python 3.10 and 3.12 |
-
-Both checkers also run locally:
-
-```bash
-python scripts/check_no_secrets.py
-python scripts/check_links.py
-```
-
-## Licence
-
-Code: MIT (see [LICENSE](LICENSE)).
+Run the link and credential checks from the repository root with `python scripts/check_links.py` and `python scripts/check_no_secrets.py`.

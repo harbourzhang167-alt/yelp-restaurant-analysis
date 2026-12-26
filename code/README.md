@@ -1,52 +1,45 @@
+# Reproduce V2
 
-These are the scripts behind the figures and numbers. They are included so the
-methods can be inspected directly — every statistic here is hand-written rather
-than delegated to a library.
+The code runs from `code/` in the showcase or `analysis/` in the working repository. Commands below use the showcase layout.
+Use Python 3.12 with NumPy 2.3.5, pandas 3.0.1, Pillow 13.0.0 and python-docx 1.2.0 for the tested environment.
+For bilingual charts install Microsoft YaHei or a compatible CJK font. The reference run used Windows.
 
-## Why no scipy / statsmodels / matplotlib
+## Without the private data
 
-| Instead of | This repo uses |
+```bash
+python -m pip install -r requirements.txt
+python code/test_v2.py
+python scripts/check_links.py
+python scripts/check_no_secrets.py
+```
+
+## With the authorized export
+
+Put the 14 course CSVs and `_manifest.json` under `data/bigquery/` at the repository root. See the [input audit](../01_profile.md) and [data notes](../DATA.md).
+For maps, supply the original state polygons at `analysis/data/us-states.geojson` and the corresponding cached OpenStreetMap tiles under `analysis/data/tiles/`. Cached street vectors are optional. The standard pipeline runs offline.
+
+```bash
+python code/run_v2.py --skip-maps
+python code/run_v2.py
+python code/run_v2.py --reports-only
+python code/validate_v2.py
+```
+
+The first command runs the statistical pipeline, core charts, both Word reports and all eight Markdown chapters without map inputs. The second is a complete alternative with maps. The third rebuilds the reports from existing outputs. The last checks a full build against the reference export. Use `--skip-maps` for validation or report rebuilding without maps.
+
+Results go to `analysis/out_v2/`. Intermediate per-store files stay under `private/`. V1 under `analysis/out/` is only used for an optional spatial comparison.
+Keep the original CSV encodings, column names and export manifest. A different export needs a fresh review of the reference counts, date window, charts and narrative before release.
+
+| Stage | Calculation |
 |---|---|
-| `scipy.stats.spearmanr` | `rank()` + `corrcoef` |
-| `statsmodels.Logit` | numpy IRLS with ridge penalty |
-| `sklearn.roc_auc_score` | Mann-Whitney rank statistic |
-| `matplotlib` | Pillow, via `chartkit.py` / `mapkit.py` / `flowkit.py` |
+| 01, 02 | Parse the manifest and all CSVs, validate joins and rebuild store features |
+| 03, 03b, 03c | Separate missing responses, count spherical neighbors and hold out whole cities |
+| 11 | Fit standardized log monthly check-in intensity and bootstrap by store |
+| 13, 15 | Reuse check-in bands, solve for equal returns with unequal spans and test 3,168 cases |
+| 18, 19 | Construct first observed four-quarter review gaps and fit a store-clustered logistic model |
+| 21 | Roll forward by outcome year and hold out stores to test full-year review gaps |
+| 05–09 | Render maps from local inputs. Street download helpers 08c–08f are outside the standard run |
+| 04, 04b, 10, 12, 14, 16, 20 | Regenerate charts from the same aggregate tables as the text |
+| 17 | Produce editable Word files and Markdown using the shared report definitions |
 
-Also note: **do not use `pandas.corr(method="spearman")`** — it requires scipy and
-will raise `ModuleNotFoundError` in this environment.
-
-## Reading order
-
-All 35 analysis scripts are here, including the figure renderers, because "the
-figures are hand-drawn with Pillow" is a claim this repository makes and the code is
-the evidence. The table below lists the ones worth reading first.
-
-| File | What it does |
-|---|---|
-| `01_profile.py` | Profiles all 17 tables, audits data quality, documents seven traps |
-| `02_features.py` | Builds the per-business feature table (~125 columns) |
-| `03_findings.py` | Survival analysis: univariate contrasts, logistic model, AUC, risk deciles |
-| `03b_density.py` | Haversine neighbour counts on real coordinates |
-| `11_traffic.py` | Switches the dependent variable to traffic; excludes all volume predictors |
-| `12_traffic_charts.py` | Traffic figures |
-| `13_profit_scenarios.py` | Cumulative-profit scenario model and break-even scan |
-| `15_sensitivity.py` | Joint sweep over the unobservable parameters |
-| `16_sensitivity_charts.py` | Sensitivity surface and break-even figures |
-| `18_hazard.py` | Builds the person-period table; also checks the grain of the source tables |
-| `19_hazard_model.py` | Discrete-time hazard fit with cluster bootstrap (the event is the review series stopping) |
-| `21_hazard_curves.py` | Survival curves per covariate, refitting the point model only |
-| `20_hazard_charts.py` | Hazard figures 30–32 |
-| `10_method_chain.py` | Renders the methodology diagram |
-| `chartkit.py` / `mapkit.py` / `flowkit.py` | Plotting primitives (Pillow) |
-| `tiles.py` / `streetcache.py` | OpenStreetMap tile stitching and Overpass caching |
-
-## Running it
-
-The scripts expect BigQuery-exported CSVs under `data/bigquery/`, which are not
-published. They are included for transparency, not as a one-command reproduction.
-Statistical sections (`03_findings.py`, `03b_density.py`, `11_traffic.py`,
-`13_profit_scenarios.py`, `15_sensitivity.py`, `18_hazard.py`, `19_hazard_model.py`)
-read only from the feature table and the quarterly trajectory table.
-
-`19_hazard_model.py` takes roughly 15 minutes by default (120 cluster-bootstrap
-replicates over about 986,000 person-period rows); set `NBOOT=20` for a quick check.
+Legacy figure filenames remain stable for links. Figure 30 now shows odds ratios, figure 31 shows annual holdout AUC and figure 32 compares predicted and observed rates.

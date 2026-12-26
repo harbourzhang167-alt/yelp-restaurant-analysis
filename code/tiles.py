@@ -58,6 +58,8 @@ def fetch_tile(z, x, y, tries=4):
     path = os.path.join(TILE_ROOT, str(z), str(x), f"{y}.png")
     if os.path.exists(path) and os.path.getsize(path) > 0:
         return path
+    if os.getenv("YELP_FETCH_MAPS") != "1":
+        return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
     last = None
     for a in range(tries):

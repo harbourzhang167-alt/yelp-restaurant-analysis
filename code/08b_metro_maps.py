@@ -9,7 +9,7 @@ metro:
     block    0.6 km  - street level, individual restaurants separable
 
 Streets are cached by analysis/08c_fetch_streets.py (OpenStreetMap, ODbL).
-Files: analysis/out/charts/metro/metro<rank>_<scale>.png
+Files: analysis/out_v2/charts/metro/metro<rank>_<scale>.png
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ except Exception:
     pass
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 IMG = os.path.join(OUT, "charts", "metro")
 os.makedirs(IMG, exist_ok=True)
 
@@ -55,8 +55,8 @@ STYLE = {
     "living_street": ((210, 210, 207), 1, False),
 }
 
-feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
-c2m = pd.read_csv(os.path.join(OUT, "06_city_to_metro.csv"),
+feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
+c2m = pd.read_csv(os.path.join(OUT, "private", "06_city_to_metro.csv"),
                   usecols=["business_id", "metro_id"])
 feat = feat.merge(c2m, on="business_id", how="left")
 metro = pd.read_csv(os.path.join(OUT, "06_metro_summary.csv"))
@@ -113,7 +113,7 @@ def render(m, rank, scale_name, half_km, scale_label, clat, clon, segs, outdir):
     vl = (clon - dlon, clon + dlon)
     vt = (clat - dlat, clat + dlat)
     box = (44, 104, W - 44, H - 128)
-    proj = Projector(box, list(vl), list(vt), pad=0.0)
+    proj = Projector.from_bounds(box, vl, vt)
 
     # ---- streets (all classes present on this page)
     keep = []
@@ -184,12 +184,12 @@ def render(m, rank, scale_name, half_km, scale_label, clat, clon, segs, outdir):
            font=font(24, True), fill=INK)
     d.text((44, 58),
            f"{m.restaurants:,} 家门店 · 关闭率 {m['closure_rate']:.1%} · "
-           f"1km 内中位竞争对手 {m['median_density']:.0f} 家 · "
+           f"1km 内其他样本店中位数 {m['median_density']:.0f} 家 · "
            f"街道 © OpenStreetMap contributors",
            font=font(15), fill=MUTED)
     d.text((44, H - 100), f"视野内 {len(sel):,} 家门店，关闭 {1 - sel.is_open.mean():.1%}"
            if len(sel) else "视野内无门店", font=font(16, True), fill=INK)
-    d.text((44, H - 72), "红 = 已关闭 ｜ 绿 = 营业中 ｜ 点大小 = 1km 内竞争对手数",
+    d.text((44, H - 72), "红 = 已关闭 ｜ 绿 = 营业中 ｜ 点大小 = 1km 内其他样本店数",
            font=font(14), fill=INK)
     d.text((44, H - 46), "数据：business_features.csv（52,286 家）｜ 街道：OpenStreetMap via Overpass（ODbL）",
            font=font(12), fill=MUTED)
@@ -227,7 +227,16 @@ for rank, (_, m) in enumerate(sel.iterrows(), start=1):
         if scale_name == "district" and kind == "none":
             continue
         use_lat, use_lon = (clat, clon) if segs else dense
+        # A median street coordinate can fall in an empty block. Center on
+        # the nearest listing in the same metro only when the window is empty.
+        dx = 111 * (sub.longitude-use_lon) * math.cos(math.radians(use_lat))
+        dy = 111 * (sub.latitude-use_lat)
+        if not ((dx.abs()<=half_km) & (dy.abs()<=half_km)).any():
+            near = sub.loc[(dx*dx+dy*dy).idxmin()]
+            use_lat, use_lon = float(near.latitude),float(near.longitude)
         n, seen = render(m, rank, scale_name, half_km, label, use_lat, use_lon, segs, IMG)
+        if seen==0:
+            raise ValueError("Empty metro frame "+n)
         made += 1
         print(f"     {n}  ({seen} in view)")
 

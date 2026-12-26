@@ -33,16 +33,16 @@ except Exception:
     pass
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 IMG = os.path.join(OUT, "charts")
 os.makedirs(IMG, exist_ok=True)
 
-feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
+feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
 metro = pd.read_csv(os.path.join(OUT, "06_metro_summary.csv"))
 # business_features.csv has no metro_id, so join the city->metro mapping produced
 # by 06_metros.py. Without this, city-name matching silently matched unrelated
 # same-named cities in other states.
-c2m = pd.read_csv(os.path.join(OUT, "06_city_to_metro.csv"),
+c2m = pd.read_csv(os.path.join(OUT, "private", "06_city_to_metro.csv"),
                   usecols=["business_id", "metro_id", "metro_name", "metro_label"])
 feat = feat.merge(c2m, on="business_id", how="left")
 us = feat[feat.state.isin({"AZ", "CA", "CO", "DE", "FL", "ID", "IL", "IN", "LA",
@@ -70,7 +70,7 @@ def pick_cities(k=14):
             continue
         rows.append({
             "label": r.metro_label,
-            "name": str(r.member_cities).split(" / ")[0],
+            "name": str(r.metro_label).rsplit(",",1)[0],
             "lat": float(sub.latitude.median()),
             "lon": float(sub.longitude.median()),
             "n": int(len(sub)),
@@ -106,8 +106,8 @@ def panel(rows, ci, w, h, half_km, colour_by, global_mx, streets_cache):
     dlon = half_km / (111.0 * max(0.2, math.cos(math.radians(spec["lat"]))))
     view_lon = (spec["lon"] - dlon, spec["lon"] + dlon)
     view_lat = (spec["lat"] - dlat, spec["lat"] + dlat)
-    box = (0, 0, w, h)
-    proj = Projector(box, list(view_lon), list(view_lat), pad=0.0)
+    box = (6, 38, w-6, h-46)
+    proj = Projector.from_bounds(box, view_lon, view_lat)
 
     # streets
     slug = spec["slug"]
@@ -128,9 +128,10 @@ def panel(rows, ci, w, h, half_km, colour_by, global_mx, streets_cache):
     sel = us[(us.longitude.between(*view_lon)) & (us.latitude.between(*view_lat))]
     dens = sel["n_within_1_0km"].to_numpy(float)
     px, py = proj(sel.longitude.to_numpy(float), sel.latitude.to_numpy(float))
+    assert np.all((px>=box[0]) & (px<=box[2]) & (py>=box[1]) & (py<=box[3]))
     isopen = sel.is_open.to_numpy()
     rmax = 3.6 if half_km <= 1.0 else 3.0
-    for i in np.argsort(isopen):        # closed last, stays visible
+    for i in np.argsort(-isopen):        # closed last, stays visible
         r = 1.6 + (rmax - 1.6) * (dens[i] / max(global_mx, 1)) ** 0.4
         col = RED if isopen[i] == 0 else GREEN
         if colour_by == "density":
@@ -157,18 +158,18 @@ def render_grid(specs, colour_by, prefix, half_km, per_img=4):
     global_mx = float(us["n_within_1_0km"].quantile(0.99))
     groups = [specs[i:i + per_img] for i in range(0, len(specs), per_img)]
     for gi, group in enumerate(groups):
-        W, H = 1520, 1240
+        W, H = 1520, 1240 if len(group)>2 else 720
         img = Image.new("RGB", (W, H), "#ffffff")
         d = ImageDraw.Draw(img)
         suffix = chr(ord('a') + gi)
         zoom = "城市群尺度" if half_km > 2 else "街区尺度"
-        colour_desc = "红=已关闭 / 绿=营业中" if colour_by == "closure" else "颜色越深 = 竞争越密集"
-        d.text((30, 22), f"图 {prefix}{suffix}｜{zoom}（{half_km*2:.0f} km 视野，含真实街道）：{colour_desc}",
+        colour_desc = "红=已关闭 / 绿=营业中" if colour_by == "closure" else "颜色越深 = 邻店越多"
+        d.text((30, 22), f"图 {prefix}{suffix}｜{zoom}（{half_km*2:g} km 视野，按样本坐标）：{colour_desc}",
                font=font(23, True), fill=INK)
-        d.text((30, 56), f"街道来自 OpenStreetMap（Overpass API，本地缓存）；"
-                         f"点 = 一家餐厅的真实坐标，点大小 = 1km 内竞争对手数",
+        d.text((30, 56), f"按样本坐标绘制。"
+                         f"点代表样本餐厅，密度按 1 公里内的其他样本店数计算。",
                font=font(14), fill=MUTED)
-        pw, ph = (W - 3 * 22) / 2, (H - 200) / 2
+        pw, ph = (W - 3 * 22) / 2, (H - 200) / (2 if len(group)>2 else 1)
         for k, _ in enumerate(group):
             cx = 22 + (k % 2) * (pw + 22)
             cy = 96 + (k // 2) * (ph + 16)
@@ -181,17 +182,17 @@ def render_grid(specs, colour_by, prefix, half_km, per_img=4):
             d.text((lx + 22, ly - 1), "已关闭", font=font(14), fill=INK)
             d.ellipse([lx + 120, ly, lx + 134, ly + 14], fill=GREEN)
             d.text((lx + 142, ly - 1), "营业中", font=font(14), fill=INK)
-            d.text((lx, ly + 24), "点大小 = 1km 内竞争对手数（越大越密集）", font=font(12), fill=MUTED)
+            d.text((lx, ly + 24), "点大小 = 1km 内其他样本店数（越大越密集）", font=font(12), fill=MUTED)
         else:
             for i, nb in enumerate([0, 40, 150, 400, 900]):
                 col = tuple(int(242 - (242 - c) * min((nb / global_mx) ** 0.32, 1))
                             for c in (47, 111, 159))
                 d.rectangle([lx + i * 52, ly, lx + i * 52 + 40, ly + 16], fill=col, outline="#ffffff")
-            d.text((lx, ly + 24), "浅 → 深：1km 内竞争对手数（0 / 40 / 150 / 400 / 900）",
+            d.text((lx, ly + 24), "浅 → 深：1km 内其他样本店数（0 / 40 / 150 / 400 / 900）",
                    font=font(12), fill=MUTED)
         d.text((30, H - 40), "地图数据 © OpenStreetMap contributors（ODbL）｜ 门店与密度数据：business_features.csv",
                font=font(12), fill=MUTED)
-        d.text((30, H - 22), "注：同一点位可能有多个门店重叠，密集处颜色以已关闭（红）优先显示",
+        d.text((30, H - 22), "注：同一点位可能有多个门店重叠，图上可见点数少于实际样本数。",
                font=font(12), fill=MUTED)
         name = f"fig{prefix}{suffix}_city_maps_{'closure' if colour_by=='closure' else 'density'}.png"
         img.save(os.path.join(IMG, name))

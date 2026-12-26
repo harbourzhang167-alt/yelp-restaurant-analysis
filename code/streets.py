@@ -64,6 +64,8 @@ def fetch_streets(slug: str, south: float, west: float, north: float, east: floa
         with open(path, "r", encoding="utf-8") as fh:
             return json.load(fh)
 
+    if os.getenv("YELP_FETCH_MAPS") != "1":
+        return []
     classes = HIGHWAY_FILTER if include_minor else CORE_CLASSES
     query = (f"[out:json][timeout:180];\n"
              f'way["highway"~"^({classes})$"]({south},{west},{north},{east});\n'

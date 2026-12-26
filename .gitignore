@@ -6,3 +6,12 @@ Thumbs.db
 .env
 *.pem
 *.key
+
+# Keep local input exports, map caches and per-store results out of this checkout.
+/data/
+/analysis/data/
+/analysis/out/
+/analysis/out_v2/
+*.csv.gz
+*.npz
+*.v2tmp

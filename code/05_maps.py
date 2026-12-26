@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(WS, "analysis", "out")
+OUT = os.path.join(WS, "analysis", "out_v2")
 IMG = os.path.join(OUT, "charts")
 GEO = os.path.join(WS, "analysis", "data", "us-states.geojson")
 
@@ -53,7 +53,7 @@ CANADA = {"AB": "Alberta", "ON": "Ontario", "QC": "Quebec", "BC": "British Colum
           "SK": "Saskatchewan", "NL": "Newfoundland and Labrador",
           "PE": "Prince Edward Island"}
 
-feat = pd.read_csv(os.path.join(OUT, "business_features.csv"), low_memory=False)
+feat = pd.read_csv(os.path.join(OUT, "private", "business_features.csv"), low_memory=False)
 geo = json.load(open(GEO, encoding="utf-8"))
 
 
@@ -102,17 +102,25 @@ for i, (_, r) in enumerate(sub.iterrows()):
             break
 
 sub = sub.assign(in_us=matched)
-us = sub[sub.in_us]
+# Simplified outlines omit some coastal locations. Retain the original labels
+# in the full sample and map the 13 US state series with multiple listings.
+in_scope = sub.state.isin(ABBR.values()) & sub.groupby("state").state.transform("size").gt(1)
+us = sub[in_scope].copy()
+ab = sub.state.eq("AB")
+from v2 import summary
+summary("05_coordinate_check", mapped=len(us), inside=int(matched.sum()),
+        outside=int((~matched).sum()), outside_ab=int((~matched & ab).sum()),
+        outside_other=int((~matched & ~ab).sum()), excluded=len(sub)-len(us))
 print(f"  restaurants with coordinates : {len(sub):,}")
 print(f"  inside a US state outline    : {matched.sum():,} ({matched.mean():.1%})")
-print(f"  outside (Canadian provinces) : {(~matched).sum():,}")
+print(f"  outside cached polygons : {(~matched).sum():,}")
 
 # which states do the matched ones fall in (independent of the dataset's own state column)
 print("\n=== cross-check: dataset 'state' vs outline match ===")
 print(f"  dataset states: {sorted(feat.state.dropna().unique())}")
-print(f"  US rows       : {int(sub.in_us.sum()):,}   non-US rows: {int((~sub.in_us).sum()):,}")
+print(f"  Inside outlines: {int(sub.in_us.sum()):,}   outside outlines: {int((~sub.in_us).sum()):,}")
 nonus_states = sub.loc[~sub.in_us, "state"].value_counts()
-print(f"  non-US rows by dataset state: {nonus_states.to_dict()}")
+print(f"  outside outlines by recorded state: {nonus_states.to_dict()}")
 
 # ---------------------------------------------------------------- aggregates
 st = us.groupby("state").agg(
@@ -177,7 +185,7 @@ def fig14():
     d = ImageDraw.Draw(img)
     d.text((46, 26), "图 14｜美国餐厅分布：州内门店数 + 城市聚集度（真实州界）",
            font=font(26, True), fill=INK)
-    d.text((46, 64), f"{len(us):,} 家餐厅，来自 {st.state.nunique()} 个州 / {len(city):,} 个城市；"
+    d.text((46, 64), f"{len(us):,} 家餐厅，按原记录分为 {st.state.nunique()} 个州和 {len(city):,} 个城市标签，"
                      f"州底色 = 门店数，圆点 = 城市（大小 = 门店数，颜色 = 关闭率）",
            font=font(15), fill=MUTED)
 
@@ -298,7 +306,7 @@ def fig14():
 
     d.text((60, H - 56), "州界数据：PublicaMundi US states GeoJSON（本地缓存 analysis/data/us-states.geojson）",
            font=font(13), fill=MUTED)
-    d.text((60, H - 32), f"注：另有 {(~matched).sum():,} 家位于加拿大省份（AB 等），未显示在图上",
+    d.text((60, H - 32), f"州标签筛选剔除 AB 和单条记录的州代码。全样本中落在简化边界外的 {(~matched).sum():,} 家含 AB {int((~matched & ab).sum()):,} 家，另有美方沿海记录。",
            font=font(13), fill=MUTED)
     img.save(os.path.join(IMG, "fig14_us_map_states_cities.png"))
     print("  rendered fig14_us_map_states_cities.png")
@@ -310,9 +318,9 @@ def fig15():
     W, H = 1420, 900
     img = Image.new("RGB", (W, H), "#ffffff")
     d = ImageDraw.Draw(img)
-    d.text((46, 26), "图 15｜城市分布：门店高度集中在少数都会区，大市场关闭率略高",
+    d.text((46, 26), "图 15｜城市标签分布与快照关闭占比",
            font=font(25, True), fill=INK)
-    d.text((46, 64), f"左：门店数最多的 22 个城市（柱=门店数，标注=关闭率，颜色=关闭率）；右：329 个城市规模 vs 关闭率",
+    d.text((46, 64), f"左：门店数最多的 22 个城市（柱=门店数，标注=关闭率，颜色=关闭率）；右：{int((city.restaurants>=15).sum())} 个城市标签的规模与关闭占比",
            font=font(15), fill=MUTED)
 
     # ---- left: ranked bars
@@ -381,10 +389,10 @@ def fig15():
            f"最小五分位关闭率 {qg.closure.iloc[0]:.1%} → 最大五分位 {qg.closure.iloc[-1]:.1%}",
            font=font(13), fill=INK)
     d.text((ox, oy + oh + 126),
-           f"前 10 城占全部门店 {top10:.0%}，前 50 城占 {top50:.0%}",
+           f"前 10 城占图示样本 {top10:.0%}，前 50 城占 {top50:.0%}",
            font=font(13), fill=INK)
 
-    d.text((46, H - 56), "数据：business_features.csv ｜ 州界与城市坐标均来自数据集自身的经纬度",
+    d.text((46, H - 56), "数据：business_features.csv ｜ 城市位置取组内平均经纬度，此图保留原始城市标签",
            font=font(13), fill=MUTED)
     d.text((46, H - 32), "注：城市为 Yelp 的 city 字段，未做都会区合并，故同一都市圈可能拆成多行",
            font=font(13), fill=MUTED)

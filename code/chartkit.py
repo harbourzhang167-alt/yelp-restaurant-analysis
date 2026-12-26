@@ -26,7 +26,7 @@ FONT_BOLD = "msyhbd.ttc"
 
 
 def font(size: int, bold: bool = False):
-    for name in ([FONT_BOLD] if bold else []) + [FONT_REG, "simhei.ttf", "arial.ttf"]:
+    for name in ([FONT_BOLD] if bold else []) + [FONT_REG, "simhei.ttf", "NotoSansCJK-Regular.ttc", "arial.ttf"]:
         try:
             return ImageFont.truetype(name, size)
         except Exception:

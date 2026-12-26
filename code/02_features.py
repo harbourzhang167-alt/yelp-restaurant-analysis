@@ -6,7 +6,7 @@ EXCLUDES last-review date and review span: those are mechanically tied to the
 outcome (a closed restaurant's last review is roughly its closing date), so
 including them would be predicting the outcome from itself.
 
-Output: analysis/out/business_features.csv
+Output: analysis/out_v2/business_features.csv
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 D = os.path.join(WS, "data", "bigquery")
-OUT = os.path.join(WS, "analysis", "out")
-os.makedirs(OUT, exist_ok=True)
+OUT = os.path.join(WS, "analysis", "out_v2")
+os.makedirs(os.path.join(OUT,"private"), exist_ok=True)
 
 
 def P(n):
@@ -220,7 +220,9 @@ front = [c for c in front if c in out.columns]
 rest = [c for c in out.columns if c not in front]
 out = out[front + rest]
 
-path = os.path.join(OUT, "business_features.csv")
+path = os.path.join(OUT, "private", "business_features.csv")
+if not out.business_id.is_unique or set(out.business_id) != set(cr.business_id):
+    raise ValueError('Feature table lost or duplicated a business')
 out.to_csv(path, index=False, encoding="utf-8-sig")
 print(f"\nwrote {path}")
 print(f"  shape: {out.shape[0]:,} rows x {out.shape[1]} cols")
