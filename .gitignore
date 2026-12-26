@@ -15,3 +15,5 @@ Thumbs.db
 *.csv.gz
 *.npz
 *.v2tmp
+/analysis/out_v3/
+*.v3tmp
