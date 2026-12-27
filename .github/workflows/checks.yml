@@ -69,3 +69,5 @@ jobs:
           python code/test_v2.py
           python code/v3/test_v3.py
           python code/v3/validate.py --published
+          python code/v4/test_v4.py
+          python code/v4/validate_v4.py --published

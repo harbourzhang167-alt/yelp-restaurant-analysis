@@ -1,36 +1,42 @@
-# When do restaurant reviews stop and return?
+# When should a review gap trigger an alert?
 
-**Yelp 餐厅研究 V3　评论中断预警与复评预测**
+**Yelp 餐厅研究 V4　动态预警、复核资源分配与持续复评**
 
-[中文分析](v3/FINDINGS.md) · [English analysis](v3/FINDINGS_EN.md) · [中文 Word](v3/report-zh.docx) · [English Word](v3/report-en.docx) · [Code and checks / 复现](code/v3/README.md) · [V2](README_V2.md)
+[中文报告](v4/FINDINGS.md) · [English report](v4/FINDINGS_EN.md) · [中文 Word](v4/report-zh.docx) · [English Word](v4/report-en.docx) · [Code and checks / 复现](code/v4/README.md)
 
-When a restaurant went a full year without a Yelp review, other activity helped distinguish short gaps from longer ones. Among **9,939** restaurants with complete follow-up, **57.4%** of those with a check-in or tip during the gap received a review the following year. The rate was **19.3%** with neither signal.
+A team can follow up on 10% of eligible restaurants each year. Should it choose everyone in January or keep places for later? In four historical tests, a January and March split identified **1,178 more full-year review gaps** than a January list alone. Each selection left an average of 10.5 months to act.
 
-对 2018 至 2020 年出现整年断评、且次年记录完整的 **9,939 家餐厅**，断评年仍有打卡或短评的一组，次年复评率为 **57.4%**。没有这两类活动的一组为 **19.3%**。平台记录能支持跟踪优先级判断，确认闭店或复业仍需独立资料。
+同样的年度名额，提前复核能争取跟进时间，稍后复核则能利用新信息。2018 至 2021 年共 115,350 个门店年度，13,882 个全年没有评论。每年选取 10%，共 11,537 个名额，每店每年最多入选一次。
 
-![Share of restaurants receiving a review the following year by date of the last check-in or tip during the gap / 断评年最后一次其他活动与次年复评率](v3/charts/01_recency.png)
+![Confirmed review gaps and time left to act across schedules / 相同预算下的命中数与跟进时间](v4/charts/01_timing.png)
 
-## Two decisions at different times · 两个预测时点
+## Timing and capacity / 何时复核
 
-| Decision | Evidence from held-out stores | What to use |
-|---|---|---|
-| At year-end, which restaurants may receive no reviews next year? | At 10% capacity, the recent two-year model caught **5,704** gaps in 11,537 places across 2018–2021. V2 caught 5,079. | [Rank by recent review, check-in and tip histories](v3/tables/capacity.csv). |
-| After a full year without reviews, where might reviews return? | At 20% capacity, model precision was **62.93%** versus **62.69%** by last activity. At 30%, the model caught about 91 additional returns. | [Use the date rule for a small list and consider the model at larger budgets](v3/tables/rule_comparison.csv). |
+| Review schedule | Gaps found | Precision | Mean months left |
+|---|---:|---:|---:|
+| January, V3 baseline | 5,704 | 49.44% | 12.0 |
+| January and March | 6,882 | 59.65% | 10.5 |
+| January and June | 7,780 | 67.44% | 9.0 |
+| Four quarterly batches | 8,814 | 76.40% | 7.5 |
 
-- **断评预警**　每年取风险最高的 10%，四轮回测比 V2 多命中 **625** 个门店年度。排名只使用上一年末可见的评论、打卡和短评。
-- **复评预测**　完整断评年结束后才加入当年的其他活动。复核 20% 时，模型相对末次活动日期规则的精确率差为 **+0.23 个百分点**，95% 区间为 −1.03 至 +1.69。复核 30% 时，模型多找到约 **91** 家次年复评门店。
-- **概率校准**　按门店和城市分别留出，使用更早年份的预测做校准。校准后两项任务的总体 Brier 分数均未下降。模型得分适合排序，估计总量需另行验证。[校准汇总](v3/tables/calibration_summary.csv)
+**What accounts for the gain?** Reusing January ranks after removing restaurants already reviewed by June accounts for 1,719 of the June split’s 2,076 extra hits. Adding current-year tips after check-ins adds two hits at this capacity. [Signal comparisons](v4/tables/june_ranking.csv)
 
-## How reliable are the probabilities? · 预测边界
+**如何取舍。** 若每次命中的价值与剩余月份成正比，年初和 3 月末各半值得优先试验。只根据往年结果选方案时，2019 至 2021 年连续三年选中该安排，加权得分比年初一次选完高 5.3%。这是时间价值假设，实际干预收益仍需验证。[时间权重](v4/tables/timing_values.csv) · [名额与误报](v4/tables/schedules.csv)
 
-In 2021, **13.61%** of eligible restaurants received no reviews. A full-history model predicted **17.82%** on average. Recalibration on the two preceding years raised this to **21.42%**. The [annual backtests](v3/tables/backtests.csv) separate ranking accuracy from probability error. Model and budget comparisons are exploratory.
+## After reviews return / 复评后能否维持
 
-The data end on 19 January 2022. Historical scores as of 31 December 2021 remain unverified for the full year ahead. Only [list totals](v3/tables/forecast_summary.csv) are shared. The outcomes measure activity on Yelp. Independent operating records would be needed to establish closures or reopenings.
+We followed **20,421** restaurants from 2015 to 2021. Among 1,713 returns with a complete following year, **39.2%** led to another review gap. The comparable rate after consecutive years with reviews was **7.6%**. The same restaurant can contribute more than one observation.
 
-数据只到 2022 年 1 月 19 日。以 2021 年末为时点生成的两份 2022 年名单均未验证，展示版只提供汇总。不同年份的偏差可能反向，排名改善不能直接解释为概率更准。
+![Annual transitions among continuous reviews, other activity, complete silence and returns / 四种评论活动状态的年度转移](v4/charts/06_states.png)
 
-## Earlier work and data · 历史版本与数据
+将首次复评后的 12 个完整月份分为四段，至少两段有评论才算持续复评。断评年末选前 20% 时，专门训练的模型命中 674 个，原 V3 排序命中 673 个。复评后再按月复核，加入首月信息，命中数由 276 升至 288。两个任务使用不同的分母和预测时点。
 
-[V2 overview / V2 完整入口](README_V2.md) · [营业状态](FINDINGS.md) · [打卡与密度](FINDINGS_客流分析.md) · [盈利情景](FINDINGS_盈利口径.md) · [评论中断基线](FINDINGS_HAZARD.md) · [Data access / 数据来源](DATA.md) · [License](LICENSE)
+[Transitions / 状态转移](v4/tables/transitions.csv) · [Sustained returns / 持续复评](v4/tables/persistence_summary.csv) · [Monthly checks / 月度复核](v4/tables/monthly_review.csv)
 
-This study builds on a four-person BDAO project at the University of Auckland. The original [project overview](README_V2.md) describes the team and contributions. The showcase contains code, aggregate tables, charts and reports. Raw exports, individual scores, store lists and map caches stay local.
+## Evidence and earlier releases / 核验与历史版本
+
+The data end on 19 January 2022. Tests use complete years through 2021. The [2022 replay](v4/tables/allocation_plan.csv) only reserves later places and has no verified annual outcome. These signals describe platform activity. Independent operating records would be needed to establish closure or reopening.
+
+展示版只含分析代码、汇总表、图表和报告。原始数据、逐店得分、名单和中间缓存保存在本地。此项目源自奥克兰大学 BDAO 四人小组项目，项目分工见 V2 说明。
+
+[V3 review gaps and returns](README_V3.md) · [V2 restaurant analysis](README_V2.md) · [Data access / 数据来源](DATA.md) · [Code license](LICENSE)
